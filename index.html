@@ -1,0 +1,65 @@
+<!DOCTYPE html><html lang="uz"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>IELTS Mock</title><style>
+:root{--bg:#eef2f3;--card:#fff;--ink:#17262b;--line:#cbd6d9;--acc:#0b6e69;--hl:#ffe45c;color-scheme:light}
+@media(prefers-color-scheme:dark){:root{--bg:#10191c;--card:#172427;--ink:#e4eeef;--line:#31454a;--acc:#4fc4b8;--hl:#7a6500;color-scheme:dark}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,sans-serif}
+header,nav{display:flex;gap:6px;flex-wrap:wrap;align-items:center;padding:8px 14px}header{background:var(--card);border-bottom:3px solid var(--acc)}header b{margin-right:auto}
+button,input,select,textarea{font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:4px;padding:6px 11px}button{cursor:pointer}.p{background:var(--acc);color:var(--card)}
+main{max-width:1000px;margin:auto;padding:14px}.card{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:14px;margin-bottom:12px}
+textarea,.wide{width:100%}textarea{min-height:140px}.split{display:grid;grid-template-columns:1fr 1fr;gap:8px;height:calc(100vh - 125px);padding:8px}.pane{overflow:auto;background:var(--card);border:1px solid var(--line);padding:16px}
+.txt{white-space:pre-wrap;font:16px/1.7 Georgia,serif}mark{background:var(--hl);color:inherit}.ai{white-space:pre-wrap}.q{display:flex;gap:10px;margin:6px 0}.q b{width:28px}td,th{padding:6px;border-bottom:1px solid var(--line);text-align:left}
+@media(max-width:700px){.split{grid-template-columns:1fr;grid-template-rows:1fr 1fr}}
+</style></head><body><div id="app"></div><script>
+const $=s=>document.querySelector(s),app=$('#app');
+const esc=s=>String(s??'').replace(/[&<>"]/g,c=>'&#'+c.charCodeAt(0)+';');
+const load=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))||d}catch(e){return d}},save=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}};
+const TYPES={reading:'Reading',listening:'Listening',writing:'Writing',speaking:'Speaking'};
+let M=[],H=load('hist2',[]),S=null,E=null,pass='',filter='';
+const auto=t=>t=='reading'||t=='listening';
+const keys=p=>(p.key||'').split('\n').map(l=>l.match(/^\s*(\d+)[.)\s]+(.+?)\s*$/)).filter(Boolean).map(m=>({n:+m[1],k:m[2]}));
+function shell(body){app.innerHTML=`<header><b>IELTS Mock</b><button onclick="home()">Mocklar</button><button onclick="results()">Natijalar</button><button onclick="stats()">Performance</button><button onclick="admin()">Admin</button></header><main>${body}</main>`}
+async function refresh(){let seed=false;try{const r=await fetch('/api/mocks');if(!r.ok)throw 0;M=await r.json()}catch(e){seed=true}
+ if(!M.length||seed){try{M=[await (await fetch('/seed.json')).json()]}catch(e){M=[]}}home()}
+function home(f=filter){filter=f;shell(`<nav>${['',...Object.keys(TYPES)].map(t=>`<button class="${t==f?'p':''}" onclick="home('${t}')">${TYPES[t]||'Hammasi'}</button>`).join('')}</nav>`+(M.map((m,i)=>f&&m.type!=f?'':`<div class="card"><h3>${esc(m.title)}</h3><p>${TYPES[m.type]}, ${m.minutes} daqiqa</p><button class="p" onclick="start(${i},true)">Mock</button> <button onclick="start(${i},false)">Mashq</button></div>`).join('')||'<p>Mock yo‘q. Admin bo‘limida qo‘shing.</p>'))}
+async function start(i,mock){const m=M[i];if(mock){try{await document.documentElement.requestFullscreen()}catch(e){return alert('Fullscreen ishlamadi. Kompyuterda Chrome’da oching yoki Mashq rejimini tanlang.')}}
+ S={m,mock,ans:{},end:Date.now()+m.minutes*60000};
+ app.innerHTML=`<header><b>${esc(m.title)}${mock?' (AI o‘chiq)':''}</b><span id="time"></span><button onmousedown="event.preventDefault()" onclick="hl()">Highlight</button><button onclick="quit()">Chiqish</button><button class="p" onclick="confirm2(this)">Submit</button></header><div id="stage"></div><nav>${m.parts.map((p,j)=>`<button onclick="page(${j})">Part ${j+1}</button>`).join('')}</nav>`;
+ S.els=m.parts.map((p,j)=>{const e=document.createElement('div');e.className='split';
+  const inputs=auto(m.type)?keys(p).map(({n,k})=>{const o=['TRUE','FALSE','NOT GIVEN','YES','NO'],u=k.toUpperCase(),g=o.includes(u);return `<label class="q"><b>${n}</b>${g?`<select data-n="${n}"><option value="">–</option>${o.map(x=>`<option>${x}</option>`).join('')}</select>`:`<input data-n="${n}" autocomplete="off" spellcheck="false">`}</label>`}).join(''):`<textarea data-n="${j}" spellcheck="false" style="min-height:55vh" placeholder="Javobingiz"></textarea><p>So‘zlar: <span>0</span></p>${m.type=='speaking'?`<button onclick="mic(this,${j})">Gapirib yozish</button>`:''}`;
+  const left=m.type=='listening'?`${p.audio?`<audio controls class="wide" src="${esc(p.audio)}"></audio>`:''}<div class="txt">${esc(p.questions)}</div>`:`<div class="txt">${esc(p.text)}</div>`;
+  e.innerHTML=`<div class="pane">${left}</div><div class="pane">${m.type=='reading'?`<div class="txt">${esc(p.questions)}</div><h3>Javoblar</h3>`:''}${inputs}</div>`;
+  e.oninput=v=>{const t=v.target;if(!t.dataset.n)return;S.ans[t.dataset.n]=t.value;if(t.tagName=='TEXTAREA')e.querySelector('span').textContent=(t.value.match(/\S+/g)||[]).length};return e});
+ page(0);tick();S.timer=setInterval(tick,500)}
+function page(j){$('#stage').replaceChildren(S.els[j])}
+function tick(){const s=Math.max(0,Math.ceil((S.end-Date.now())/1000));$('#time').textContent=Math.floor(s/60)+':'+String(s%60).padStart(2,'0');if(!s)finish()}
+function mic(b,j){const R=window.SpeechRecognition||window.webkitSpeechRecognition;if(!R)return b.textContent='Bu brauzer qo‘llamaydi, yozing';const r=new R(),box=S.els[j].querySelector('textarea');r.lang='en-US';r.continuous=true;r.onresult=v=>{box.value+=' '+v.results[v.resultIndex][0].transcript;box.dispatchEvent(new Event('input',{bubbles:true}))};r.onend=()=>{b.textContent='Gapirib yozish';b.onclick=()=>mic(b,j)};r.start();S.rec=r;b.textContent='To‘xtatish';b.onclick=()=>r.stop()}
+function hl(){const sel=getSelection();if(!sel.rangeCount||sel.isCollapsed)return;const r=sel.getRangeAt(0);$('#stage').querySelectorAll('.txt').forEach(box=>{const w=document.createTreeWalker(box,4),l=[];while(w.nextNode())if(r.intersectsNode(w.currentNode))l.push(w.currentNode);l.map(n=>[n,n==r.startContainer?r.startOffset:0,n==r.endContainer?r.endOffset:n.length]).forEach(([n,a,b])=>{if(a>=b)return;const x=document.createRange();x.setStart(n,a);x.setEnd(n,b);const k=document.createElement('mark');k.onclick=()=>{if(getSelection().isCollapsed)k.replaceWith(...k.childNodes)};x.surroundContents(k)})});sel.removeAllRanges()}
+function end(){const s=S;S=null;clearInterval(s.timer);s.rec?.stop();if(document.fullscreenElement)document.exitFullscreen();return s}
+function quit(){end();home()}
+function confirm2(b){if(b.dataset.x)return finish();b.dataset.x=1;b.textContent='Yana bosing';setTimeout(()=>{delete b.dataset.x;b.textContent='Submit'},3000)}
+const norm=s=>s.trim().toLowerCase().replace(/\s+/g,' ');
+function finish(){const {m,mock,ans}=end(),rows=[];m.parts.forEach((p,j)=>{if(auto(m.type))keys(p).forEach(({n,k})=>{const u=(ans[n]||'').trim();rows.push({j,n,u,k,ok:+k.split('/').some(a=>norm(a)==norm(u))})});else rows.push({j,u:ans[j]||''})});
+ H.push({t:Date.now(),mock,title:m.title,type:m.type,parts:m.parts,rows,score:rows.filter(r=>r.ok).length});save('hist2',H);show(H.length-1)}
+document.addEventListener('fullscreenchange',()=>{if(!document.fullscreenElement&&S?.mock){end();home();alert('Fullscreen tark etildi: mock bekor qilindi.')}});
+function band(x){for(const[m,b]of[[39,9],[37,8.5],[35,8],[33,7.5],[30,7],[27,6.5],[23,6],[19,5.5],[15,5],[13,4.5],[10,4]])if(x>=m)return b;return '<4'}
+function show(i){const h=H[i];shell(`<div class="card"><h2>${esc(h.title)}</h2>`+(auto(h.type)?`<h3>${h.score}/${h.rows.length}${h.rows.length==40?', taxminiy band '+band(h.score):''}</h3><table><tr><th>№</th><th>Siz</th><th>Kalit</th><th></th></tr>${h.rows.map((r,x)=>`<tr><td>${r.n}</td><td>${esc(r.u)||'–'}</td><td>${esc(r.k)}</td><td>${r.ok?'✅':`❌ <button onclick="ai(${i},${x},this)">AI tushuntirsin</button><div class="ai"></div>`}</td></tr>`).join('')}</table>`:h.rows.map((r,x)=>`<h3>Part ${r.j+1}</h3><p class="ai">${esc(r.u)||'Javob yo‘q'}</p><button class="p" onclick="ai(${i},${x},this)">AI baholasin</button><div class="ai"></div>`).join(''))+'</div>')}
+async function ai(i,x,b){const h=H[i],r=h.rows[x],p=h.parts[r.j],out=b.nextElementSibling;b.disabled=true;out.textContent='AI o‘ylayapti…';
+ const text=auto(h.type)?`Question ${r.n}. Student: ${r.u||'blank'}. Key: ${r.k}\n\nQuestions:\n${p.questions}\n\nPassage/script:\n${p.text||''}`:`Task:\n${p.text}\n\nAnswer:\n${r.u}`;
+ try{const res=await fetch('/api/ai',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({mode:auto(h.type)?'explain':h.type,text})}),d=await res.json();if(!res.ok)throw Error(d.error);out.textContent=d.answer}catch(e){out.textContent=e.message||'Xato';b.disabled=false}}
+function results(){shell(H.map((h,i)=>`<div class="card">${new Date(h.t).toLocaleString()}: ${esc(h.title)} <button onclick="show(${i})">Ko‘rish</button></div>`).reverse().join('')||'<p>Hali natija yo‘q.</p>')}
+function stats(){const days=new Set(H.map(h=>new Date(h.t).toDateString())),d=new Date();if(!days.has(d.toDateString()))d.setDate(d.getDate()-1);let n=0;while(days.has(d.toDateString())){n++;d.setDate(d.getDate()-1)}
+ shell(`<div class="card"><h3>Streak: ${n} kun</h3><p>Urinishlar: ${H.length}</p>${['reading','listening'].map(t=>{const r=H.filter(h=>h.type==t).flatMap(h=>h.rows),v=r.length?Math.round(r.filter(x=>x.ok).length/r.length*100):0;return `<p>${TYPES[t]}: ${v}%<br><progress class="wide" max="100" value="${v}"></progress></p>`}).join('')}</div>`)}
+const api=(method,url,body)=>fetch(url,{method,headers:{'content-type':'application/json','x-admin':encodeURIComponent(pass)},body:body&&JSON.stringify(body)});
+async function admin(){if(!pass){shell('<div class="card"><p>Admin paroli</p><input id="pw" type="password"> <button class="p" onclick="login()">Kirish</button><p id="er"></p></div>');return}
+ shell('<div class="card"><button class="p" onclick="edit()">Yangi mock qo‘shish</button></div>'+M.map((m,i)=>`<div class="card">${esc(m.title)} <button onclick="edit(${i})">Tahrirlash</button> <button onclick="remove(${i},this)">O‘chirish</button></div>`).join(''))}
+async function login(){pass=$('#pw').value;const r=await api('PUT','/api/mocks').catch(()=>null);if(r?.ok)return admin();pass='';$('#er').textContent='Kirib bo‘lmadi: parol yoki server sozlamasini tekshiring.'}
+function edit(i){E=structuredClone(M[i]||{id:'m'+Date.now(),title:'',type:'reading',minutes:60,parts:[{}]});form()}
+function form(){const F=(j,f,l)=>`<p>${l}</p><textarea data-j="${j}" data-f="${f}">${esc(E.parts[j][f])}</textarea>`;
+ shell(`<div class="card" oninput="typed(event)"><p>Nomi</p><input class="wide" data-f="title" value="${esc(E.title)}"><p>Turi va vaqti (daqiqa)</p><select data-f="type">${Object.keys(TYPES).map(t=>`<option value="${t}" ${t==E.type?'selected':''}>${TYPES[t]}</option>`).join('')}</select> <input type="number" min="1" data-f="minutes" value="${E.minutes}">
+ ${E.parts.map((p,j)=>`<h3>Part ${j+1}</h3>`+F(j,'text',auto(E.type)?'Passage matni (Listening’da: audio script, ixtiyoriy)':'Topshiriq / savol')+(auto(E.type)?F(j,'questions','Savollar')+F(j,'key','Javoblar kaliti: har qatorda "1 mining". Muqobil javoblar: colour/color'):'')+(E.type=='listening'?`<p>Audio havolasi (mp3)</p><input class="wide" data-j="${j}" data-f="audio" value="${esc(p.audio)}">`:'')).join('')}
+ <p><button onclick="E.parts.push({});form()">Part qo‘shish</button> <button onclick="E.parts.length>1&&E.parts.pop();form()">Oxirgi partni olib tashlash</button> <button class="p" onclick="keep()">Saqlash</button></p><p id="er"></p></div>`)}
+function typed(v){const t=v.target,{j,f}=t.dataset;(j==null?E:E.parts[j])[f]=f=='minutes'?+t.value:t.value;if(f=='type')form()}
+async function keep(){if(!E.title||!(E.minutes>0)||(auto(E.type)&&!E.parts.every(p=>keys(p).length)))return $('#er').textContent='Nom, vaqt va har bir part uchun javoblar kalitini to‘ldiring.';
+ const r=await api('POST','/api/mocks',E).catch(()=>null);if(!r?.ok)return $('#er').textContent='Saqlanmadi. Internet yoki Blob sozlamasini tekshiring.';const i=M.findIndex(m=>m.id==E.id);i<0?M.push(E):M[i]=E;admin()}
+async function remove(i,b){if(!b.dataset.x){b.dataset.x=1;return b.textContent='Tasdiqlang'}const r=await api('DELETE','/api/mocks?id='+M[i].id);if(r.ok){M.splice(i,1);admin()}}
+refresh();
+</script></body></html>
